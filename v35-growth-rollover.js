@@ -27,11 +27,31 @@
       ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
     const row = g.years?.[String(g.currentYear)]?.[months[g.currentMonthIndex]];
     const saved = row?.monthEndCloseV35;
-    window.rollGrowthForwardV32(
-      now.getFullYear(), now.getMonth(),
-      saved ? { explicitMonthCloseV35: saved } : undefined
-    );
-    return true;
+
+    if (
+      !saved ||
+      saved.marker !== 'USER_MONTH_END_V35' ||
+      saved.year !== g.currentYear ||
+      saved.monthIndex !== g.currentMonthIndex ||
+      !String(saved.priceDate || '').startsWith(
+        String(g.currentYear) + '-' +
+        String(g.currentMonthIndex + 1).padStart(2, '0') + '-'
+      )
+    ) {
+      window.alert(
+        '전월 월말 기준값이 저장되지 않았습니다.\n\n' +
+        '현재 가격으로 전월을 확정하면 손익이 왜곡될 수 있으므로 ' +
+        '월마감을 차단했습니다.\n' +
+        '전월 기준 가격을 확인한 뒤 지연 월마감을 진행해야 합니다.'
+      );
+      return false;
+    }
+
+    return window.rollGrowthForwardV32(
+      now.getFullYear(),
+      now.getMonth(),
+      { explicitMonthCloseV35: saved }
+    ) === true;
   };
 
   window.monthCloseConfirmTextV35 = function () {
@@ -474,13 +494,55 @@
 
   function checkGrowthEntry() {
     const selected = document.querySelector('#tabs .tab.on, #tabs [aria-selected="true"]');
-    const activeGrowth = String(selected?.textContent || '').trim() === 'Growth & 배당' ||
-      (typeof active !== 'undefined' && active === 'Growth & 배당');
+    const activeGrowth =
+      String(selected?.textContent || '').trim() === 'Growth' ||
+      (typeof active !== 'undefined' && active === 'Growth');
     if (!activeGrowth) {
       shownForVisit = false;
       return;
     }
     const status = monthEndStatus();
+
+    // Detect an overdue month without modifying portfolio data.
+    const growth = data?.growthV32;
+
+    if (growth && !shownForVisit) {
+      const currentSerial =
+        status.year * 12 + status.month - 1;
+
+      const storedSerial =
+        Number(growth.currentYear) * 12 +
+        Number(growth.currentMonthIndex);
+
+      if (currentSerial > storedSerial) {
+        const months = [
+          'JAN', 'FEB', 'MAR', 'APR',
+          'MAY', 'JUN', 'JUL', 'AUG',
+          'SEP', 'OCT', 'NOV', 'DEC'
+        ];
+
+        const row =
+          growth.years?.[String(growth.currentYear)]
+            ?.[months[growth.currentMonthIndex]];
+
+        if (row?.locked === false) {
+          shownForVisit = true;
+
+          window.alert(
+            `${growth.currentYear}년 ` +
+            `${growth.currentMonthIndex + 1}월이 ` +
+            '아직 마감되지 않았습니다.\n\n' +
+            '전월 월말 기준값을 확인해야 합니다.\n' +
+            '현재 가격으로 자동 마감하지 않습니다.\n\n' +
+            '가격 갱신 이후라면 전월 가격을 ' +
+            '별도로 복원해야 할 수 있습니다.'
+          );
+
+          return;
+        }
+      }
+    }
+
     if (!status.eligible || shownForVisit) return;
     // 당일 저장 완료 시 반복 안내하지 않는다. 다음 거래일에는 다시 안내한다.
     if (status.existing && status.existing.priceDate === status.iso) return;
